@@ -70,7 +70,9 @@ function Graphics:Graphics(app, gfx_set, charset)
   self.target = self.app.video
   -- The cache is used to avoid reloading an object if it is already loaded
   self.cache = {
-    raw = {},
+    -- Full screen pictures (300 KB each at 640x480): kept while something
+    -- uses them, such as an open dialog, then loaded again when needed.
+    raw = setmetatable({}, {__mode = "v"}),
     tabled = {},
     palette = {},
     palette_greyscale_ghost = {},

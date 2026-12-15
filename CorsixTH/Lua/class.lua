@@ -124,20 +124,45 @@ class = setmetatable({}, {__call = class})
 -- class.is(variable, something) --> true
 -- class.is(variable, base) --> true
 -- class.is(variable, something_else) --> false
+--
+-- The answer depends only on the instance's metatable (all instances of a
+-- class share one) and on the class, and class chains do not change once
+-- defined, so it is remembered per metatable: the UI asks this for every
+-- window in every frame.
+local is_cache = setmetatable({}, {__mode = "k"})
+
 function class.is(instance, class)
   local typ = type(instance)
   if typ ~= "table" and typ ~= "userdata" then
     return false
   end
-  local methods = instance
-  while methods do
-    if methods == class then
-      return true
-    end
-    local mt = getmetatable(methods)
-    methods = mt and mt.__index
+  if instance == class then
+    return true
   end
-  return false
+  local imt = getmetatable(instance)
+  if imt == nil or class == nil then
+    return false
+  end
+  local answers = is_cache[imt]
+  if answers == nil then
+    answers = setmetatable({}, {__mode = "k"})
+    is_cache[imt] = answers
+  end
+  local answer = answers[class]
+  if answer == nil then
+    answer = false
+    local methods = imt.__index
+    while methods do
+      if methods == class then
+        answer = true
+        break
+      end
+      local mt = getmetatable(methods)
+      methods = mt and mt.__index
+    end
+    answers[class] = answer
+  end
+  return answer
 end
 
 -- class.name - Get the name of a class

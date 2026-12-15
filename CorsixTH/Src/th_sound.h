@@ -63,6 +63,10 @@ class sound_archive {
   */
   SDL_RWops* load_sound(size_t iIndex);
 
+  //! Free the buffer that load_sound() read the last sound into, when the
+  //! archive reads from its file (the sound has been decoded by then).
+  void release_read_buffer();
+
  private:
   struct sound_dat_sound_info {
     std::array<char, 18> sound_name;

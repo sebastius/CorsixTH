@@ -51,7 +51,7 @@ inline bool is_wall(uint16_t blk) {
 }
 
 inline bool is_wall_drawn(const level_map& map, const map_tile& node,
-                          const map_tile& original_node, tile_layer n) {
+                          const original_tile& original_node, tile_layer n) {
   return map.get_tile_owner(&node) != 0 ? is_wall(node.tile_layers[n])
                                         : is_wall(original_node.tile_layers[n]);
 }
@@ -73,7 +73,8 @@ int l_town_map_draw(lua_State* L) {
   uint32_t iColourPurchasable = render_target::map_colour(255, 0, 0);
 
   const map_tile* pNode = pMap->get_tile_unchecked(0, 0);
-  const map_tile* pOriginalNode = pMap->get_original_tile_unchecked(0, 0);
+  const original_tile* pOriginalNode =
+      pMap->get_original_tile_unchecked(0, 0);
   int iCanvasY = iCanvasYBase + 3 * scale;
   int iMapWidth = pMap->get_width();
   for (int iY = 0; iY < pMap->get_height(); ++iY, iCanvasY += 3 * scale) {

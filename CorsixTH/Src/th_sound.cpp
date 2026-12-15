@@ -241,6 +241,12 @@ size_t sound_archive::get_sound_duration(size_t iIndex) {
       mul64(mul64(iWaveBitsPerSample, iWaveChannelCount), iWaveSampleRate));
 }
 
+void sound_archive::release_read_buffer() {
+  if (file) {
+    std::vector<uint8_t>().swap(data);
+  }
+}
+
 SDL_RWops* sound_archive::load_sound(size_t iIndex) {
   if (iIndex >= sound_files.size()) {
     return nullptr;
@@ -322,13 +328,14 @@ void sound_player::populate_from(sound_archive* pArchive) {
 }
 
 Mix_Chunk* sound_player::get_chunk(size_t iIndex) {
-  constexpr size_t sound_cache_budget = 2 * 1024 * 1024;
+  constexpr size_t sound_cache_budget = 1024 * 1024;
   if (iIndex >= sound_count || archive == nullptr) return nullptr;
   if (sounds[iIndex]) return sounds[iIndex];
 
   SDL_RWops* pRwop = archive->load_sound(iIndex);
   if (!pRwop) return nullptr;
   Mix_Chunk* chunk = Mix_LoadWAV_RW(pRwop, 1);
+  archive->release_read_buffer();
   if (!chunk) return nullptr;
   Mix_VolumeChunk(chunk, MIX_MAX_VOLUME);
   sounds[iIndex] = chunk;

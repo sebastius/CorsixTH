@@ -28,6 +28,7 @@ SOFTWARE.
 #include <SDL.h>
 
 #include <array>
+#include <atomic>
 #include <memory>
 #include <stack>
 #include <stdexcept>
@@ -52,6 +53,16 @@ extern "C" uint16_t* th_soft_band_buffer(int width, int* rows);
 //! frame (before th_soft_frame_end() returns). Returns the buffer for the next
 //! band, which may be another one.
 extern "C" uint16_t* th_soft_band_done(uint16_t* band, int y0, int rows);
+//! Optional: another core draws bands too. th_soft_band_worker_start() runs
+//! fn(arg) once on it and returns true; false: there is none, the game's task
+//! draws every band. fn draws in th_soft_band_worker_buffer() and hands each
+//! band to th_soft_band_worker_done(), as the game's task does with the two
+//! functions above. th_soft_band_worker_wait() returns when fn has returned and
+//! its bands are in the frame.
+extern "C" bool th_soft_band_worker_start(void (*fn)(void*), void* arg);
+extern "C" uint16_t* th_soft_band_worker_buffer(void);
+extern "C" uint16_t* th_soft_band_worker_done(uint16_t* band, int y0, int rows);
+extern "C" void th_soft_band_worker_wait(void);
 //! The platform draws the mouse cursor itself, over the finished frame, so it
 //! moves with the mouse and not with the game's frame rate. \p px and \p alpha
 //! are \p w x \p h, kept by the caller until the next call; nullptr: none.
@@ -446,6 +457,9 @@ class render_target {
   void record(const draw_op& op);
   void play(const draw_op& op);
   void play_back();
+  //! Draws the bands that are left (next_band) into \p buf, as \p painter.
+  void play_bands(render_target& painter, uint16_t* buf, bool worker);
+  static void play_bands_worker(void* arg);
   void draw_indexed_at(const uint8_t* pPixels, int iWidth, const uint16_t* pLut,
                        const uint8_t* pAlpha, const uint8_t* pRemap,
                        const SDL_Rect& rcSrc, const SDL_Rect& dst,
@@ -463,6 +477,12 @@ class render_target {
   std::vector<draw_op> ops;
   std::vector<uint32_t> recorded_points;  ///< y << 16 | x
   std::vector<std::vector<uint32_t>> band_ops;  ///< per band: indices in ops
+  std::atomic<int> next_band{0};  ///< the next band to draw, for both cores
+  int band_count{0};
+  //! Draws bands on the other core: a second target with its own pixels,
+  //! stride and clip, playing this target's operations.
+  std::unique_ptr<render_target> helper;
+  const render_target* points_owner{this};  ///< whose recorded_points to play
 
   uint16_t* pixels{nullptr};
   int stride{0};

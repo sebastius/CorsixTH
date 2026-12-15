@@ -237,6 +237,15 @@ struct map_tile {
   std::uint8_t raw[raw_length]{};
 };
 
+//! What a tile was when the map was loaded: only what the map keeps from it
+//! (the floor and the two walls, the parcel and the flags), not a whole
+//! map_tile, which is several times larger.
+struct original_tile {
+  uint16_t tile_layers[tile_layer::ui]{};
+  uint16_t iParcelId{0};
+  map_tile_flags flags{};
+};
+
 //! Prototype for object callbacks from THMap::loadFromTHFile
 /*!
     The callback function will receive 5 arguments:
@@ -372,10 +381,10 @@ class level_map {
   // When using the normal versions, nullptr is returned for invalid co-ords.
   map_tile* get_tile(int iX, int iY);
   const map_tile* get_tile(int iX, int iY) const;
-  const map_tile* get_original_tile(int iX, int iY) const;
+  const original_tile* get_original_tile(int iX, int iY) const;
   map_tile* get_tile_unchecked(int iX, int iY);
   const map_tile* get_tile_unchecked(int iX, int iY) const;
-  const map_tile* get_original_tile_unchecked(int iX, int iY) const;
+  const original_tile* get_original_tile_unchecked(int iX, int iY) const;
 
   uint16_t get_tile_temperature(const map_tile* pNode) const;
   int get_tile_owner(const map_tile* pNode) const;
@@ -449,7 +458,7 @@ class level_map {
   int count_parcel_tiles(int iParcelId) const;
 
   map_tile* cells{};
-  map_tile* original_cells{};  // Cells at map load time, before any changes
+  original_tile* original_cells{};  // Cells at map load time, before any changes
   sprite_sheet* wall_blocks{};
   map_overlay* overlay{};
   bool owns_overlay{};

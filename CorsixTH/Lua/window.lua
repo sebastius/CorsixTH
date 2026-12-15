@@ -1502,6 +1502,10 @@ function Window:getRealXY()
   return self.x * s, self.y * s
 end
 
+-- The options of each panel's draw call: one table for all of them, filled in before each call (the sprite
+-- sheet reads it straight away), instead of a new table for each panel in each frame.
+local panel_draw_args = {}
+
 function Window:draw(canvas, x, y)
   local s = self.apply_ui_scale and TheApp.config.ui_scale or 1
   x, y = x + self.x * s, y + self.y * s
@@ -1513,25 +1517,23 @@ function Window:draw(canvas, x, y)
         if panel.custom_draw then
           panel:custom_draw(canvas, x, y)
         else
+          panel_draw_args.flags = panel.draw_flags
+          panel_draw_args.scaleFactor = s
           panel_sprites_draw(
               panel_sprites,
               canvas,
               panel.sprite_index,
               x + panel.x * s,
               y + panel.y * s,
-              { flags = panel.draw_flags, scaleFactor = s })
+              panel_draw_args)
         end
       end
     end
   end
-  if not class.is(self, UI) then -- prevent UI (sub)class from handling the textboxes too
+  -- Most windows have no text box: then the class check (every frame, for every window) is not needed.
+  if self.textboxes[1] and not class.is(self, UI) then -- prevent UI (sub)class from handling the textboxes too
     for _, box in ipairs(self.textboxes) do
       box:drawCursor(canvas, x, y)
-    end
-  end
-  if not class.is(self, UI) then -- prevent UI (sub)class from handling the hotkeyboxes too
-    for _, _ in ipairs(self.hotkeyboxes) do
-      -- Empty right now. Don't know if I need it. -- LEIGET
     end
   end
   if self.windows then
@@ -1928,7 +1930,7 @@ function Window:onTick()
       end
     end
   end
-  if not class.is(self, UI) then -- prevent UI (sub)class from handling the textboxes too
+  if self.textboxes[1] and not class.is(self, UI) then -- prevent UI (sub)class from handling the textboxes too
     for _, box in ipairs(self.textboxes) do
       box:onTick()
     end

@@ -36,9 +36,12 @@ local cp437conv
 local function id(...) return ... end
 
 function Strings:init()
-  -- Load (but do not execute) everything from the language directory
-  -- Note that files are loaded with loadfile_envcall
-  self.language_chunks = {}
+  -- Compile everything in the language directory once, to find the names of
+  -- each language (below). Only the file name is kept: the compiled chunks of
+  -- the 20-odd languages nobody plays take megabytes, so a language is compiled
+  -- again when it is loaded (_loadPrivate). Note that files are loaded with
+  -- loadfile_envcall.
+  local language_chunks = {}
   local pathsep = package.config:sub(1,1)
   local path = self.app:getFullPath({"Lua", "languages"}, true)
   for file in lfs.dir(path) do
@@ -47,7 +50,7 @@ function Strings:init()
       if not result then
         print("Error loading languages" .. pathsep ..  file .. ":\n" .. tostring(err))
       else
-        self.language_chunks[result] = "languages" .. pathsep .. file
+        language_chunks[path .. file] = result
       end
     end
   end
@@ -56,7 +59,7 @@ function Strings:init()
   -- Every file in the languages folder should have a call to Language() near
   -- the start of the file which gives the names for the language. These names
   -- are used to link the user's choice of language to a file, and to link the
-  -- names given to Inherit() to a file. The first name is used as the official
+  -- names given to Inherit() to a file (its path). The first name is used as the official
   -- name for this language, the others may be abbreviations or such.
   self.languages = {}
   self.languages_english = {}
@@ -65,7 +68,8 @@ function Strings:init()
   self.chunk_to_names = {}
   self.language_to_lang_code = {}
   self.languages_with_arabic_numerals = {}
-  for chunk, filename in pairs(self.language_chunks) do
+  for filename, file_chunk in pairs(language_chunks) do
+    local chunk = filename -- the key of the tables below
     -- To allow the file to set global variables without causing an error, it
     -- is given an infinite table as an environment. Reading a non-existent
     -- key from an infinite table returns another infinite table, rather than
@@ -114,7 +118,7 @@ function Strings:init()
       LoadStrings = infinite_table_mt.__index,
     }, infinite_table_mt)
     -- Actually run the language file
-    local status, err = pcall(chunk, env)
+    local status, err = pcall(file_chunk, env)
     if not status and err ~= good_error_marker and TheApp.good_install_folder then
       print("Error evaluating " .. filename .. ":\n" .. tostring(err))
     end
@@ -336,9 +340,16 @@ function Strings:_loadPrivate(language, env, ...)
       error("Language 'English' could not be found. Please verify your installation.")
     end
   end
-  local status, err = pcall(chunk, env, ...)
+  local filename = chunk
+  local err
+  chunk, err = loadfile_envcall(filename)
+  if not chunk then
+    error("Error loading " .. filename .. ":\n" .. tostring(err))
+  end
+  local status
+  status, err = pcall(chunk, env, ...)
   if not status and self.app.good_install_folder then
-    print("Error evaluating " .. self.language_chunks[chunk] .. ":\n" .. tostring(err))
+    print("Error evaluating " .. filename .. ":\n" .. tostring(err))
   end
 end
 

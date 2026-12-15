@@ -690,28 +690,56 @@ void render_target::play_back() {
     int b0 = c.y / band_rows, b1 = (c.y + c.h - 1) / band_rows;
     for (int b = b0; b <= b1 && b < bands; ++b) band_ops[b].push_back(i);
   }
-  for (int b = 0; b < bands; ++b) {
-    const int y0 = b * band_rows;
-    const int rows = std::min(band_rows, height - y0);
-    // The band as if it were the frame: row y is at pixels + y * stride.
-    stride = width;
-    pixels = band - static_cast<ptrdiff_t>(y0) * stride;
-    std::memset(band, 0, static_cast<size_t>(rows) * width * sizeof(uint16_t));
-    const SDL_Rect band_rect = {0, y0, width, rows};
-    for (uint32_t i : band_ops[b]) {
-      if (intersect(ops[i].clip, band_rect, &clip)) play(ops[i]);
-    }
-    // The platform puts the band into the frame (perhaps with DMA, while the
-    // next band is drawn in another buffer).
-    band = th_soft_band_done(band, y0, rows);
-    if (band == nullptr) break;
+  band_count = bands;
+  next_band.store(0);
+  // The other core takes bands from the same counter. Bands are rows of their
+  // own, so the order in which they are drawn does not matter.
+  if (!helper) {
+    render_target_creation_params p{};
+    p.width = width;
+    p.height = height;
+    helper.reset(new (std::nothrow) render_target(p));
   }
+  bool helped = false;
+  if (helper) {
+    helper->width = width;
+    helper->height = height;
+    helper->points_owner = this;
+    helped = th_soft_band_worker_start(&render_target::play_bands_worker, this);
+  }
+  play_bands(*this, band, false);
+  if (helped) th_soft_band_worker_wait();
   pixels = frame;
   stride = frame_pitch;
   clip = {0, 0, width, height};
   frame_recording = false;
   for (auto& f : frees_after_frame) f.second(f.first);
   frees_after_frame.clear();
+}
+
+void render_target::play_bands_worker(void* arg) {
+  render_target* self = static_cast<render_target*>(arg);
+  self->play_bands(*self->helper, th_soft_band_worker_buffer(), true);
+}
+
+void render_target::play_bands(render_target& painter, uint16_t* buf,
+                               bool worker) {
+  for (int b; buf != nullptr && (b = next_band.fetch_add(1)) < band_count;) {
+    const int y0 = b * band_rows;
+    const int rows = std::min(band_rows, height - y0);
+    // The band as if it were the frame: row y is at pixels + y * stride.
+    painter.stride = width;
+    painter.pixels = buf - static_cast<ptrdiff_t>(y0) * width;
+    std::memset(buf, 0, static_cast<size_t>(rows) * width * sizeof(uint16_t));
+    const SDL_Rect band_rect = {0, y0, width, rows};
+    for (uint32_t i : band_ops[b]) {
+      if (intersect(ops[i].clip, band_rect, &painter.clip)) painter.play(ops[i]);
+    }
+    // The platform puts the band into the frame (perhaps with DMA, while the
+    // next band is drawn in another buffer).
+    buf = worker ? th_soft_band_worker_done(buf, y0, rows)
+                 : th_soft_band_done(buf, y0, rows);
+  }
 }
 
 void render_target::play(const draw_op& op) {
@@ -735,7 +763,8 @@ void render_target::play(const draw_op& op) {
       uint16_t col = static_cast<uint16_t>(op.colour);
       unsigned a = op.flags;
       for (uint32_t i = op.first; i < op.first + op.count; ++i) {
-        int x = recorded_points[i] & 0xFFFF, y = recorded_points[i] >> 16;
+        const uint32_t pt = points_owner->recorded_points[i];
+        int x = pt & 0xFFFF, y = pt >> 16;
         if (x < clip.x || y < clip.y || x >= clip.x + clip.w ||
             y >= clip.y + clip.h)
           continue;
